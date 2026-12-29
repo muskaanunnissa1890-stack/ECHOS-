@@ -1,0 +1,283 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'muskaanunnissa1890@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in [
+        'Road and pothole',
+        'Garbage and sanitation',
+        'Water leakage',
+        'Streetlight malfunction',
+        'Drainage',
+        'Public infrastructure',
+        'Environmental concerns',
+        'Other'
+      ];
+    }
+
+    function isValidSeverity(val) {
+      return val is string && val in ['Critical', 'High', 'Medium', 'Low'];
+    }
+
+    function isValidStatus(val) {
+      return val is string && val in ['Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected'];
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role is string && data.role in ['citizen', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIssue(data) {
+      return data.keys().hasAll([
+          'reportCode', 'title', 'description', 'category', 'severity',
+          'aiSummary', 'aiConfidence', 'latitude', 'longitude', 'address',
+          'area', 'status', 'submittedBy', 'submittedByName', 'isDemo',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportCode', 'title', 'description', 'category', 'severity',
+          'aiSummary', 'aiConfidence', 'aiReasoning', 'aiRecommendedAction',
+          'imageUrl', 'latitude', 'longitude', 'address', 'area', 'status',
+          'submittedBy', 'submittedByName', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.reportCode is string && data.reportCode.size() >= 4 && data.reportCode.size() <= 32 && data.reportCode.matches('^[A-Z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && isValidCategory(data.category)
+        && isValidSeverity(data.severity)
+        && data.aiSummary is string && data.aiSummary.size() <= 600
+        && (data.aiConfidence is number) && data.aiConfidence >= 0 && data.aiConfidence <= 100
+        && (!('aiReasoning' in data) || (data.aiReasoning is string && data.aiReasoning.size() <= 600))
+        && (!('aiRecommendedAction' in data) || (data.aiRecommendedAction is string && data.aiRecommendedAction.size() <= 400))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600))
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.address is string && data.address.size() >= 3 && data.address.size() <= 240
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 80
+        && isValidStatus(data.status)
+        && isValidId(data.submittedBy)
+        && data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 100
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistory(data) {
+      return data.keys().hasAll([
+          'issueId', 'previousStatus', 'newStatus', 'note',
+          'updatedBy', 'updatedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'issueId', 'previousStatus', 'newStatus', 'note',
+          'updatedBy', 'updatedByName', 'createdAt'
+        ])
+        && isValidId(data.issueId)
+        && data.previousStatus is string && data.previousStatus in ['None', 'Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected']
+        && isValidStatus(data.newStatus)
+        && data.note is string && data.note.size() >= 1 && data.note.size() <= 600
+        && isValidId(data.updatedBy)
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminNote(data) {
+      return data.keys().hasAll(['issueId', 'note', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['issueId', 'note', 'createdBy', 'createdByName', 'createdAt'])
+        && isValidId(data.issueId)
+        && data.note is string && data.note.size() >= 2 && data.note.size() <= 1000
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'organization', 'subject', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 120))
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Users (PII strictly isolated to owner or verified admin)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'citizen' || isAdmin());
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])) ||
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Trusted Admin Role Markers
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Public Civic Issues (Zero reporter PII stored here)
+    // ---------------------------------------------------------
+    match /issues/{issueId} {
+      allow get: if isValidId(issueId);
+      allow list: if true;
+
+      allow create: if isVerified()
+        && isValidId(issueId)
+        && isValidIssue(incoming())
+        && incoming().submittedBy == request.auth.uid
+        && incoming().status == 'Submitted'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(issueId)
+        && isValidIssue(incoming())
+        && incoming().submittedBy == existing().submittedBy
+        && incoming().reportCode == existing().reportCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'severity', 'status', 'aiSummary',
+            'aiConfidence', 'aiReasoning', 'aiRecommendedAction',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(issueId) && isAdmin();
+
+      // Immutable Status History Subcollection
+      match /history/{historyId} {
+        allow get: if isValidId(issueId) && isValidId(historyId);
+        allow list: if isValidId(issueId);
+
+        allow create: if isVerified()
+          && isValidId(issueId)
+          && isValidId(historyId)
+          && isValidHistory(incoming())
+          && incoming().issueId == issueId
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/issues/$(issueId))
+          && (
+            (isAdmin()) ||
+            (
+              get(/databases/$(database)/documents/issues/$(issueId)).data.submittedBy == request.auth.uid
+              && incoming().previousStatus == 'None'
+              && incoming().newStatus == 'Submitted'
+            )
+          );
+
+        allow update, delete: if false;
+      }
+
+      // Internal Administrative Notes Subcollection
+      match /notes/{noteId} {
+        allow get: if isValidId(issueId) && isValidId(noteId) && isAdmin();
+        allow list: if isValidId(issueId) && isAdmin();
+
+        allow create: if isAdmin()
+          && isValidId(issueId)
+          && isValidId(noteId)
+          && isValidAdminNote(incoming())
+          && incoming().issueId == issueId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/issues/$(issueId));
+
+        allow update, delete: if isValidId(issueId) && isValidId(noteId) && isAdmin();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Contact / Support Messages (Write-only public, admin read)
+    // ---------------------------------------------------------
+    match /contact_messages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if isValidId(messageId) && isAdmin();
+    }
+  }
+}

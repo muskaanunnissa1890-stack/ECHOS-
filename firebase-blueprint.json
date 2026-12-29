@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and role metadata. Stored under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["citizen", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Issue": {
+      "title": "Issue",
+      "description": "Public non-PII civic infrastructure or environmental issue report.",
+      "type": "object",
+      "properties": {
+        "reportCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Road and pothole",
+            "Garbage and sanitation",
+            "Water leakage",
+            "Streetlight malfunction",
+            "Drainage",
+            "Public infrastructure",
+            "Environmental concerns",
+            "Other"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Critical", "High", "Medium", "Low"]
+        },
+        "aiSummary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "aiConfidence": {
+          "type": "number"
+        },
+        "aiReasoning": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "aiRecommendedAction": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "area": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+        },
+        "submittedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportCode",
+        "title",
+        "description",
+        "category",
+        "severity",
+        "aiSummary",
+        "aiConfidence",
+        "latitude",
+        "longitude",
+        "address",
+        "area",
+        "status",
+        "submittedBy",
+        "submittedByName",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssueHistory": {
+      "title": "IssueHistory",
+      "description": "Immutable status transition audit entry under an issue.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["None", "Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "issueId",
+        "previousStatus",
+        "newStatus",
+        "note",
+        "updatedBy",
+        "updatedByName",
+        "createdAt"
+      ]
+    },
+    "AdminNote": {
+      "title": "AdminNote",
+      "description": "Internal administrative review note attached to an issue.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["issueId", "note", "createdBy", "createdByName", "createdAt"]
+    },
+    "AdminRoleMarker": {
+      "title": "AdminRoleMarker",
+      "description": "Privileged admin membership marker. Managed only via trusted admin or console.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Support or institutional inquiry submitted via /contact.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "organization": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents (PII isolated to owner or admin)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRoleMarker" },
+      "description": "Trusted administrator role lookup collection."
+    },
+    "/issues/{issueId}": {
+      "schema": { "$ref": "#/entities/Issue" },
+      "description": "Public civic issue catalog (contains no reporter email or personal contact info)."
+    },
+    "/issues/{issueId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/IssueHistory" },
+      "description": "Immutable status transition audit timeline for each issue."
+    },
+    "/issues/{issueId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/AdminNote" },
+      "description": "Internal administrator review notes (admin read/write only)."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact and support form inquiries (write-only public, admin read)."
+    }
+  }
+}
