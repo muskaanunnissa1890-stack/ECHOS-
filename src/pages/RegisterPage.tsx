@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User } from 'l
 import { EchosLogo } from '../components/EchosLogo';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { getAuthErrorMessage } from '../lib/firebase';
 
 export function RegisterPage() {
   const { signInWithGoogle, registerWithEmail } = useAuth();
@@ -25,11 +26,7 @@ export function RegisterPage() {
       notify('Account ready', 'Signed in with Google successfully.');
       navigate('/dashboard');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message.replace('Firebase: ', '')
-          : 'Google sign-up could not complete.',
-      );
+      setError(getAuthErrorMessage(err, 'Google sign-up could not complete.'));
     } finally {
       setLoading(false);
     }
@@ -52,14 +49,7 @@ export function RegisterPage() {
       notify('Account created', 'Your citizen profile is registered.');
       navigate('/dashboard');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to register.';
-      if (msg.includes('operation-not-allowed')) {
-        setError(
-          'Email/Password registration is not enabled yet in Firebase Console. Please continue with Google Sign-In above.',
-        );
-      } else {
-        setError(msg.replace('Firebase: ', ''));
-      }
+      setError(getAuthErrorMessage(err, 'Unable to register.'));
     } finally {
       setLoading(false);
     }

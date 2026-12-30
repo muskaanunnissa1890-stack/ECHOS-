@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, UserCheck } fr
 import { EchosLogo } from '../components/EchosLogo';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { getAuthErrorMessage } from '../lib/firebase';
 
 export function LoginPage() {
   const { signInWithGoogle, signInWithEmail, startDemoCitizenSession } = useAuth();
@@ -24,11 +25,7 @@ export function LoginPage() {
       notify('Signed in', 'Welcome to the ECHOS Urban Intelligence workspace.');
       navigate('/dashboard');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message.replace('Firebase: ', '')
-          : 'Google sign-in could not complete.',
-      );
+      setError(getAuthErrorMessage(err, 'Google sign-in could not complete.'));
     } finally {
       setLoading(false);
     }
@@ -43,14 +40,7 @@ export function LoginPage() {
       notify('Signed in', 'Welcome back to ECHOS.');
       navigate('/dashboard');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
-      if (msg.includes('operation-not-allowed')) {
-        setError(
-          'Email/Password sign-in is not enabled yet in Firebase Console. Use Google Sign-In or Demo Citizen Mode below.',
-        );
-      } else {
-        setError(msg.replace('Firebase: ', ''));
-      }
+      setError(getAuthErrorMessage(err, 'Unable to sign in.'));
     } finally {
       setLoading(false);
     }

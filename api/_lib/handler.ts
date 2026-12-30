@@ -84,8 +84,13 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+function getGeminiApiKey(): string {
+  const raw = process.env.GEMINI_API_KEY || '';
+  return raw.trim().replace(/^["']|["']$/g, '').trim();
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
@@ -98,18 +103,29 @@ function extractGeminiError(err: unknown): { status: number; message: string } {
     return {
       status: 503,
       message:
-        'AI analysis is unavailable because GEMINI_API_KEY is not configured in your hosting environment variables.',
+        'AI analysis is unavailable because GEMINI_API_KEY is not configured in your hosting environment variables. Add it in Vercel and redeploy.',
     };
   }
   if (
     rawMessage.includes('PERMISSION_DENIED') ||
     rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('API key not valid') ||
     rawMessage.includes('403')
   ) {
     return {
       status: 403,
       message:
-        'Gemini API key was rejected. Please verify GEMINI_API_KEY in your hosting environment variables.',
+        'Gemini API key was rejected. Verify GEMINI_API_KEY in Vercel Environment Variables (no extra quotes/spaces) and redeploy.',
+    };
+  }
+  if (
+    rawMessage.includes('NOT_FOUND') ||
+    rawMessage.includes('is not found') ||
+    (rawMessage.includes('404') && rawMessage.toLowerCase().includes('model'))
+  ) {
+    return {
+      status: 404,
+      message: `Model "${MODEL_NAME}" is unavailable for this API key. Set GEMINI_MODEL in Vercel Environment Variables to a model enabled for your key and redeploy.`,
     };
   }
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
@@ -164,7 +180,8 @@ export async function handleApiRequest(req: Request, explicitRoute?: string): Pr
     return jsonResponse({
       ok: true,
       model: MODEL_NAME,
-      hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+      hasGeminiKey: Boolean(getGeminiApiKey()),
+      nodeVersion: process.version,
     });
   }
 

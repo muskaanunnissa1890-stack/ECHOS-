@@ -118,6 +118,54 @@ export function getUserFriendlyError(
   return inner.trim() || fallback;
 }
 
+export function getAuthErrorMessage(
+  error: unknown,
+  fallback = 'Authentication could not be completed. Please try again.',
+): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const combined = `${code} ${raw}`.toLowerCase();
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'your-domain';
+
+  if (combined.includes('auth/unauthorized-domain')) {
+    return `This domain (${host}) is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then retry.`;
+  }
+  if (combined.includes('auth/operation-not-allowed')) {
+    return 'This sign-in method is not enabled in Firebase Console. Open Authentication → Sign-in method and enable Google (or Email/Password).';
+  }
+  if (combined.includes('auth/popup-blocked')) {
+    return 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.';
+  }
+  if (combined.includes('auth/popup-closed-by-user') || combined.includes('auth/cancelled-popup-request')) {
+    return 'Google sign-in popup was closed before finishing. Please try again.';
+  }
+  if (combined.includes('auth/invalid-credential') || combined.includes('auth/wrong-password') || combined.includes('auth/user-not-found')) {
+    return 'Invalid email or password. If you originally signed in with Google, click "Continue with Google" instead.';
+  }
+  if (combined.includes('auth/email-already-in-use')) {
+    return 'An account already exists with this email address. Try signing in instead.';
+  }
+  if (combined.includes('auth/weak-password')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (combined.includes('auth/account-exists-with-different-credential')) {
+    return 'An account already exists with this email using a different sign-in method. Sign in with that method first.';
+  }
+  if (combined.includes('auth/network-request-failed')) {
+    return 'Network error while contacting Firebase Authentication. Check your connection and try again.';
+  }
+  if (combined.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a few minutes and try again.';
+  }
+  if (combined.includes('auth/api-key-not-valid') || combined.includes('auth/invalid-api-key')) {
+    return `Firebase rejected the API key on this domain (${host}). Check HTTP referrer restrictions for your Firebase API key in Google Cloud Console.`;
+  }
+  return raw.replace(/^Firebase:\s*/i, '').trim() || fallback;
+}
+
 let connectionTested = false;
 
 export async function testConnection(): Promise<boolean> {

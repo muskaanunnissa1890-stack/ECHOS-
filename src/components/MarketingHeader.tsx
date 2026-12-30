@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { Instagram, Menu, X } from 'lucide-react';
 import { EchosLogo } from './EchosLogo';
 import { useAuth } from '../context/AuthContext';
+
+const INSTAGRAM_URL = 'https://www.instagram.com/echos_____/';
 
 const PRIMARY_NAV = [
   { label: 'Dashboard', to: '/dashboard' },
@@ -69,8 +71,19 @@ export function MarketingHeader() {
           })}
         </nav>
 
-        {/* Zone 3: Admin & Primary Auth Action */}
-        <div className="hidden lg:flex items-center gap-5 shrink-0">
+        {/* Zone 3: Social, Admin & Primary Auth Action */}
+        <div className="hidden lg:flex items-center gap-4 shrink-0">
+          <a
+            href={INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Follow @echos_____ on Instagram"
+            title="@echos_____ on Instagram"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#91A0B8] transition-colors duration-150 hover:bg-[#111C2E] hover:text-[#39D5F2]"
+          >
+            <Instagram className="h-[18px] w-[18px]" />
+          </a>
+          <span className="h-4 w-px bg-slate-400/20" aria-hidden="true" />
           <Link
             to="/admin"
             className={`text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
@@ -90,16 +103,28 @@ export function MarketingHeader() {
           </Link>
         </div>
 
-        {/* Mobile Menu Trigger */}
-        <button
-          type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-expanded={mobileOpen}
-          aria-label="Toggle navigation menu"
-          className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-lg border border-slate-400/18 text-[#F4F7FC] transition-colors hover:bg-[#111C2E]"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        {/* Mobile Actions: Instagram & Menu Trigger */}
+        <div className="flex lg:hidden items-center gap-2 shrink-0">
+          <a
+            href={INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Follow @echos_____ on Instagram"
+            title="@echos_____ on Instagram"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-400/18 text-[#91A0B8] transition-colors hover:bg-[#111C2E] hover:text-[#39D5F2]"
+          >
+            <Instagram className="h-[18px] w-[18px]" />
+          </a>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-expanded={mobileOpen}
+            aria-label="Toggle navigation menu"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-400/18 text-[#F4F7FC] transition-colors hover:bg-[#111C2E]"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Navigation Drawer */}

@@ -85,8 +85,17 @@ export function AIIntelligenceAssistant({ id, compact = false }: AIIntelligenceA
           history: chatHistory.slice(-6),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI query failed.');
+      const raw = await res.text();
+      let data: { answer?: string; error?: string } = {};
+      try {
+        data = raw ? (JSON.parse(raw) as { answer?: string; error?: string }) : {};
+      } catch {
+        throw new Error(
+          `AI endpoint returned HTTP ${res.status} (unexpected non-JSON response). Check /api/health and Vercel Function logs.`,
+        );
+      }
+      if (!res.ok) throw new Error(data.error || `AI query failed (HTTP ${res.status}).`);
+      if (!data.answer) throw new Error('AI returned an empty response.');
       setChatHistory([...nextHistory, { role: 'assistant', content: data.answer }]);
     } catch (err) {
       setAskError(err instanceof Error ? err.message : 'Unable to answer question.');
