@@ -11,6 +11,7 @@ export type IssueCategory =
 export type IssueSeverity = 'Critical' | 'High' | 'Medium' | 'Low';
 
 export type IssueStatus =
+  | 'Pending'
   | 'Submitted'
   | 'Under Review'
   | 'In Progress'
@@ -115,6 +116,7 @@ export const ISSUE_SEVERITIES: IssueSeverity[] = [
 ];
 
 export const ISSUE_STATUSES: IssueStatus[] = [
+  'Pending',
   'Submitted',
   'Under Review',
   'In Progress',
@@ -141,6 +143,7 @@ export const SEVERITY_COLORS: Record<IssueSeverity, string> = {
 };
 
 export const STATUS_COLORS: Record<IssueStatus, string> = {
+  Pending: '#F5B94C',
   Submitted: '#91A0B8',
   'Under Review': '#8872FF',
   'In Progress': '#39D5F2',

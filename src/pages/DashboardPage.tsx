@@ -71,7 +71,7 @@ export function DashboardPage() {
     const demoCount = rangedIssues.filter((i) => i.isDemo).length;
     const liveCount = total - demoCount;
     const pending = rangedIssues.filter(
-      (i) => i.status === 'Submitted' || i.status === 'Under Review',
+      (i) => i.status === 'Pending' || i.status === 'Submitted' || i.status === 'Under Review',
     ).length;
     const inProgress = rangedIssues.filter((i) => i.status === 'In Progress').length;
     const resolved = rangedIssues.filter((i) => i.status === 'Resolved').length;
@@ -193,7 +193,7 @@ export function DashboardPage() {
     {
       label: 'Pending Review',
       value: stats.pending,
-      note: 'Submitted & under review',
+      note: 'Pending, submitted & under review',
       icon: Clock,
       accent: '#F5B94C',
       to: '/issues?status=Pending',

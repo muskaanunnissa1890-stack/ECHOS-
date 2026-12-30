@@ -90,7 +90,7 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 600
+          "maxLength": 1024
         },
         "latitude": {
           "type": "number"
@@ -110,7 +110,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+          "enum": ["Pending", "Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
         },
         "submittedBy": {
           "type": "string",
@@ -166,11 +166,11 @@
         },
         "previousStatus": {
           "type": "string",
-          "enum": ["None", "Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+          "enum": ["None", "Pending", "Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
         },
         "newStatus": {
           "type": "string",
-          "enum": ["Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
+          "enum": ["Pending", "Submitted", "Under Review", "In Progress", "Resolved", "Rejected"]
         },
         "note": {
           "type": "string",

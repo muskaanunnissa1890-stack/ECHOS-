@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
+import { useAuth } from '../context/AuthContext';
 import { useIssues } from '../context/IssuesContext';
 import {
   ISSUE_CATEGORIES,
@@ -28,6 +29,7 @@ const PAGE_SIZE = 10;
 
 export function IssuesPage() {
   const { issues, loading } = useIssues();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
 
   const [query, setQuery] = useState(searchParams.get('search') || '');
@@ -47,6 +49,7 @@ export function IssuesPage() {
   const [sortBy, setSortBy] = useState<'date' | 'severity' | 'status'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const [mineOnly, setMineOnly] = useState(false);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -82,9 +85,16 @@ export function IssuesPage() {
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     const list = issues.filter((item) => {
+      if (mineOnly && user && item.submittedBy !== user.uid) return false;
       if (categoryFilter !== 'All' && item.category !== categoryFilter) return false;
       if (statusFilter === 'Pending') {
-        if (item.status !== 'Submitted' && item.status !== 'Under Review') return false;
+        if (
+          item.status !== 'Pending' &&
+          item.status !== 'Submitted' &&
+          item.status !== 'Under Review'
+        ) {
+          return false;
+        }
       } else if (statusFilter !== 'All' && item.status !== statusFilter) {
         return false;
       }
@@ -108,15 +118,17 @@ export function IssuesPage() {
       }
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [issues, query, categoryFilter, statusFilter, severityFilter, sortBy, sortDir]);
+  }, [issues, user, mineOnly, query, categoryFilter, statusFilter, severityFilter, sortBy, sortDir]);
 
   const hasFilters =
+    mineOnly ||
     query.trim().length > 0 ||
     categoryFilter !== 'All' ||
     statusFilter !== 'All' ||
     severityFilter !== 'All';
 
   const resetFilters = () => {
+    setMineOnly(false);
     setQuery('');
     setCategoryFilter('All');
     setSeverityFilter('All');
@@ -257,12 +269,31 @@ export function IssuesPage() {
 
       {/* Results Meta Row */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#91A0B8]">
-        <span className="font-[var(--font-mono)] tabular-nums">
-          {filtered.length} matching · {filtered.filter((i) => i.isDemo).length} sample demo
-          {filtered.some((i) => !i.isDemo)
-            ? ` · ${filtered.filter((i) => !i.isDemo).length} live`
-            : ''}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-[var(--font-mono)] tabular-nums">
+            {filtered.length} matching · {filtered.filter((i) => i.isDemo).length} sample demo
+            {filtered.some((i) => !i.isDemo)
+              ? ` · ${filtered.filter((i) => !i.isDemo).length} live`
+              : ''}
+          </span>
+          {user && (
+            <button
+              type="button"
+              onClick={() => {
+                setMineOnly((v) => !v);
+                setPage(1);
+              }}
+              aria-pressed={mineOnly}
+              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                mineOnly
+                  ? 'border-[#39D5F2] bg-[#39D5F2]/12 text-[#39D5F2]'
+                  : 'border-slate-400/18 text-[#91A0B8] hover:text-[#F4F7FC]'
+              }`}
+            >
+              My Reports
+            </button>
+          )}
+        </div>
         {hasFilters && (
           <button
             type="button"

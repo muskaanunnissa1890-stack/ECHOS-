@@ -3,6 +3,8 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -17,11 +19,14 @@ interface AuthContextValue {
   user: UserProfile | null;
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
+  profileLoading: boolean;
   isAdmin: boolean;
   isDemoSession: boolean;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshAuthUser: () => Promise<boolean>;
   startDemoCitizenSession: () => void;
   logout: () => Promise<void>;
 }
@@ -41,13 +46,16 @@ async function ensureUserProfile(fbUser: FirebaseUser): Promise<UserProfile> {
 
   let role: UserRole = isBootstrappedAdmin ? 'admin' : 'citizen';
 
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', fbUser.uid));
-    if (adminSnap.exists()) {
-      role = 'admin';
+  // Only verified users should query trusted admin marker doc
+  if (fbUser.emailVerified) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', fbUser.uid));
+      if (adminSnap.exists()) {
+        role = 'admin';
+      }
+    } catch {
+      // Non-admin users without marker doc continue safely with citizen role.
     }
-  } catch {
-    // Non-admin users may not have read access if marker doc doesn't exist; continue safely.
   }
 
   try {
@@ -84,7 +92,7 @@ async function ensureUserProfile(fbUser: FirebaseUser): Promise<UserProfile> {
       createdAt: new Date().toISOString(),
     };
   } catch (err) {
-    // Surface structured diagnostics in console without crashing login UX when email isn't verified yet
+    // Surface structured diagnostics in console without crashing login UX
     try {
       handleFirestoreError(err, OperationType.GET, userPath);
     } catch {
@@ -103,15 +111,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setFirebaseUser(fbUser);
       if (fbUser) {
+        setProfileLoading(true);
         localStorage.removeItem(DEMO_SESSION_KEY);
+        setFirebaseUser(fbUser);
         const profile = await ensureUserProfile(fbUser);
         setUser(profile);
+        setProfileLoading(false);
       } else {
+        setFirebaseUser(null);
         const storedDemo = localStorage.getItem(DEMO_SESSION_KEY);
         if (storedDemo) {
           try {
@@ -124,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
           setUser(null);
         }
+        setProfileLoading(false);
       }
       setAuthReady(true);
     });
@@ -131,20 +144,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithGoogle = async () => {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    await signInWithPopup(auth, provider);
+    setProfileLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      setFirebaseUser(cred.user);
+      const profile = await ensureUserProfile(cred.user);
+      setUser(profile);
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
   const signInWithEmail = async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    setProfileLoading(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      setFirebaseUser(cred.user);
+      const profile = await ensureUserProfile(cred.user);
+      setUser(profile);
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
   const registerWithEmail = async (name: string, email: string, password: string) => {
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await updateProfile(cred.user, { displayName: name.trim() });
-    const profile = await ensureUserProfile(cred.user);
-    setUser(profile);
+    setProfileLoading(true);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      await updateProfile(cred.user, { displayName: name.trim() });
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // Non-blocking: user can trigger resend from the verification banner
+      }
+      setFirebaseUser(cred.user);
+      const profile = await ensureUserProfile(cred.user);
+      setUser(profile);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const resendVerificationEmail = async () => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('Please sign in first.');
+    if (current.emailVerified) return;
+    await sendEmailVerification(current);
+  };
+
+  const refreshAuthUser = async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    setProfileLoading(true);
+    try {
+      await reload(current);
+      // Force ID token refresh so updated email_verified claim is sent to Firestore & Storage rules
+      await current.getIdToken(true);
+      const refreshed = auth.currentUser;
+      setFirebaseUser(refreshed);
+      if (refreshed) {
+        const profile = await ensureUserProfile(refreshed);
+        setUser(profile);
+        return refreshed.emailVerified;
+      }
+      return false;
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
   const startDemoCitizenSession = () => {
@@ -166,6 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
     }
     setUser(null);
+    setFirebaseUser(null);
   };
 
   const isAdmin = Boolean(user && user.role === 'admin' && !user.isDemo && firebaseUser?.emailVerified);
@@ -177,11 +246,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         firebaseUser,
         authReady,
+        profileLoading,
         isAdmin,
         isDemoSession,
         signInWithGoogle,
         signInWithEmail,
         registerWithEmail,
+        resendVerificationEmail,
+        refreshAuthUser,
         startDemoCitizenSession,
         logout,
       }}

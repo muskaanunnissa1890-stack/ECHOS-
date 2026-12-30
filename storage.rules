@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Default-deny safety net for all other paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidSegment(segment) {
+      return segment is string
+        && segment.size() >= 1
+        && segment.size() <= 128
+        && segment.matches('^[a-zA-Z0-9_\\.\\-]+$');
+    }
+
+    function isAllowedImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    // Civic report photographs
+    // Path: /report-images/{userId}/{issueId}/{fileName}
+    match /report-images/{userId}/{issueId}/{fileName} {
+      // Civic issue photos are viewable on the public issue map/explorer
+      allow read: if isValidSegment(userId)
+        && isValidSegment(issueId)
+        && isValidSegment(fileName);
+
+      // Only the verified authenticated submitter can upload images into their own folder
+      allow create: if isVerified()
+        && request.auth.uid == userId
+        && isValidSegment(userId)
+        && isValidSegment(issueId)
+        && isValidSegment(fileName)
+        && isAllowedImage();
+
+      // Uploaded evidence is immutable by citizens (no overwrite allowed)
+      allow update: if false;
+
+      // Owner can delete their own uploaded image (e.g., cleanup on failed submission)
+      allow delete: if isVerified()
+        && request.auth.uid == userId
+        && isValidSegment(userId)
+        && isValidSegment(issueId)
+        && isValidSegment(fileName);
+    }
+  }
+}

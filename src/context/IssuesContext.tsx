@@ -12,11 +12,24 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  deleteObject,
+  getDownloadURL,
+  ref,
+  uploadBytes,
+  type StorageReference,
+} from 'firebase/storage';
+import {
   DEMO_ADMIN_NOTES,
   DEMO_HYDERABAD_ISSUES,
   DEMO_ISSUE_HISTORY,
 } from '../data/hyderabadDemoData';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  db,
+  getUserFriendlyError,
+  handleFirestoreError,
+  OperationType,
+  storage,
+} from '../lib/firebase';
 import type {
   AdminNoteRecord,
   IssueCategory,
@@ -47,6 +60,7 @@ interface CreateIssueInput {
   address: string;
   area: string;
   reportedAt?: string;
+  skipPhotoUpload?: boolean;
 }
 
 interface UpdateIssueAdminInput {
@@ -110,8 +124,32 @@ function safeDocId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 }
 
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function dataUrlToBlob(dataUrl: string): { blob: Blob; contentType: string; ext: string } {
+  const match = /^data:([^;,]+);base64,(.+)$/.exec(dataUrl);
+  if (!match) {
+    throw new Error('Photo upload failed: The selected image could not be encoded.');
+  }
+  const contentType = match[1].toLowerCase();
+  if (!ALLOWED_IMAGE_TYPES.has(contentType)) {
+    throw new Error('Photo upload failed: Only JPEG, PNG, and WebP images are allowed.');
+  }
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error('Photo upload failed: Image must be non-empty and under 5 MB.');
+  }
+  const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+  return { blob: new Blob([bytes], { type: contentType }), contentType, ext };
+}
+
 export function IssuesProvider({ children }: { children: React.ReactNode }) {
-  const { user, firebaseUser, isAdmin } = useAuth();
+  const { user, firebaseUser, isAdmin, authReady, profileLoading } = useAuth();
   const [firestoreIssues, setFirestoreIssues] = useState<IssueRecord[]>([]);
   const [localIssues, setLocalIssues] = useState<IssueRecord[]>(() =>
     loadJson<IssueRecord[]>(LOCAL_ISSUES_KEY, []),
@@ -176,8 +214,9 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
         };
       });
       setFirestoreIssues(live);
-    } catch {
+    } catch (err) {
       // Keep demo + local records gracefully available if offline or rules deny unauthenticated fetch
+      console.error('Failed to fetch issues from Cloud Firestore:', err);
       setFirestoreIssues([]);
     } finally {
       setLoading(false);
@@ -186,7 +225,7 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshIssues();
-  }, [refreshIssues]);
+  }, [refreshIssues, firebaseUser?.uid]);
 
   const issues = useMemo(() => {
     const mergedDemo = DEMO_HYDERABAD_ISSUES.map((item) => ({
@@ -264,19 +303,57 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createIssue = async (input: CreateIssueInput): Promise<IssueRecord> => {
+    if (!authReady || profileLoading) {
+      throw new Error(
+        'Account verification is still loading. Please wait a moment and try again.',
+      );
+    }
+
     const id = safeDocId('ech');
     const reportCode = generateReportCode();
     const nowIso = new Date().toISOString();
     const submittedBy = firebaseUser?.uid || user?.uid || 'anonymous-demo';
-    const submittedByName = user?.name || 'Citizen Reporter';
-
-    const cleanImageUrl =
-      input.imageUrl && input.imageUrl.length <= 600 && !input.imageUrl.startsWith('data:')
-        ? input.imageUrl
-        : undefined;
+    const submittedByName = (user?.name || 'Citizen Reporter').trim().slice(0, 100);
+    const observedNote = input.reportedAt
+      ? ` Observed: ${new Date(input.reportedAt).toLocaleString('en-IN')}.`
+      : '';
 
     if (firebaseUser && firebaseUser.emailVerified) {
       const issuePath = `issues/${id}`;
+      let uploadedRef: StorageReference | null = null;
+      let cleanImageUrl: string | undefined =
+        input.imageUrl &&
+        input.imageUrl.startsWith('https://') &&
+        input.imageUrl.length <= 1024
+          ? input.imageUrl
+          : undefined;
+
+      if (input.imageUrl?.startsWith('data:') && !input.skipPhotoUpload) {
+        try {
+          const { blob, contentType, ext } = dataUrlToBlob(input.imageUrl);
+          const storageRef = ref(storage, `report-images/${firebaseUser.uid}/${id}/evidence.${ext}`);
+          await uploadBytes(storageRef, blob, { contentType });
+          uploadedRef = storageRef;
+          const downloadUrl = await getDownloadURL(storageRef);
+          if (downloadUrl.startsWith('https://') && downloadUrl.length <= 1024) {
+            cleanImageUrl = downloadUrl;
+          } else {
+            throw new Error('Generated image URL exceeded allowed format or length.');
+          }
+        } catch (uploadErr) {
+          if (uploadedRef) {
+            await deleteObject(uploadedRef).catch(() => undefined);
+          }
+          const msg = getUserFriendlyError(
+            uploadErr,
+            'Could not upload photo to Firebase Storage.',
+          );
+          throw new Error(
+            msg.toLowerCase().startsWith('photo upload') ? msg : `Photo upload failed: ${msg}`,
+          );
+        }
+      }
+
       try {
         const batch = writeBatch(db);
         const issueRef = doc(db, 'issues', id);
@@ -292,9 +369,9 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
           longitude: Number(input.longitude),
           address: input.address.trim().slice(0, 240),
           area: input.area.trim().slice(0, 80),
-          status: 'Submitted',
+          status: 'Pending',
           submittedBy: firebaseUser.uid,
-          submittedByName: submittedByName.slice(0, 100),
+          submittedByName,
           isDemo: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -307,16 +384,18 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
         batch.set(issueRef, payload);
 
         const histId = safeDocId('hist');
-        const observedNote = input.reportedAt
-          ? ` Observed: ${new Date(input.reportedAt).toLocaleString('en-IN')}.`
-          : '';
+        const historyNote =
+          `Report submitted by verified citizen and persisted in Cloud Firestore.${observedNote}`.slice(
+            0,
+            600,
+          );
         batch.set(doc(db, 'issues', id, 'history', histId), {
           issueId: id,
           previousStatus: 'None',
-          newStatus: 'Submitted',
-          note: `Report submitted by verified citizen and persisted in Cloud Firestore.${observedNote}`.slice(0, 600),
+          newStatus: 'Pending',
+          note: historyNote,
           updatedBy: firebaseUser.uid,
-          updatedByName: submittedByName.slice(0, 100),
+          updatedByName: submittedByName,
           createdAt: serverTimestamp(),
         });
 
@@ -333,12 +412,12 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
           aiConfidence: Number(payload.aiConfidence),
           aiReasoning: input.aiReasoning,
           aiRecommendedAction: input.aiRecommendedAction,
-          imageUrl: input.imageUrl,
+          imageUrl: cleanImageUrl,
           latitude: input.latitude,
           longitude: input.longitude,
           address: input.address.trim(),
           area: input.area.trim(),
-          status: 'Submitted',
+          status: 'Pending',
           submittedBy: firebaseUser.uid,
           submittedByName,
           createdAt: nowIso,
@@ -354,8 +433,8 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
               id: histId,
               issueId: id,
               previousStatus: 'None',
-              newStatus: 'Submitted',
-              note: 'Report submitted by verified citizen and persisted in Cloud Firestore.',
+              newStatus: 'Pending',
+              note: historyNote,
               updatedBy: firebaseUser.uid,
               updatedByName: submittedByName,
               createdAt: nowIso,
@@ -364,6 +443,9 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
         }));
         return created;
       } catch (err) {
+        if (uploadedRef) {
+          await deleteObject(uploadedRef).catch(() => undefined);
+        }
         handleFirestoreError(err, OperationType.WRITE, issuePath);
       }
     }
@@ -384,12 +466,12 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
       aiConfidence: Math.max(0, Math.min(100, Math.round(input.aiConfidence || 0))),
       aiReasoning: input.aiReasoning,
       aiRecommendedAction: input.aiRecommendedAction,
-      imageUrl: input.imageUrl,
+      imageUrl: input.skipPhotoUpload ? undefined : input.imageUrl,
       latitude: input.latitude,
       longitude: input.longitude,
       address: input.address.trim(),
       area: input.area.trim(),
-      status: 'Submitted',
+      status: 'Pending',
       submittedBy,
       submittedByName,
       createdAt: observedIso,
@@ -405,8 +487,8 @@ export function IssuesProvider({ children }: { children: React.ReactNode }) {
       id: safeDocId('hist'),
       issueId: id,
       previousStatus: 'None',
-      newStatus: 'Submitted',
-      note: 'Report saved to local browser storage (sign in with Google to save to Cloud Firestore).',
+      newStatus: 'Pending',
+      note: 'Report saved to local browser storage (sign in with a verified account to save to Cloud Firestore).',
       updatedBy: submittedBy,
       updatedByName: submittedByName,
       createdAt: nowIso,

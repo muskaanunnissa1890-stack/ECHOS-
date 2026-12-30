@@ -19,6 +19,7 @@ import { AppShell } from '../components/AppShell';
 import { useAuth } from '../context/AuthContext';
 import { useIssues } from '../context/IssuesContext';
 import { useToast } from '../context/ToastContext';
+import { getUserFriendlyError } from '../lib/firebase';
 import {
   ISSUE_CATEGORIES,
   ISSUE_SEVERITIES,
@@ -66,7 +67,7 @@ export function AdminPage() {
   const analytics = useMemo(() => {
     const total = issues.length;
     const pending = issues.filter(
-      (i) => i.status === 'Submitted' || i.status === 'Under Review',
+      (i) => i.status === 'Pending' || i.status === 'Submitted' || i.status === 'Under Review',
     ).length;
     const criticalOpen = issues.filter(
       (i) => i.severity === 'Critical' && i.status !== 'Resolved' && i.status !== 'Rejected',
@@ -187,7 +188,7 @@ export function AdminPage() {
     } catch (err) {
       notify(
         'Update denied',
-        err instanceof Error ? err.message : 'Administrator permission required.',
+        getUserFriendlyError(err, 'Administrator permission required.'),
         'error',
       );
     } finally {

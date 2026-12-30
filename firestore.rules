@@ -60,7 +60,7 @@ service cloud.firestore {
     }
 
     function isValidStatus(val) {
-      return val is string && val in ['Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected'];
+      return val is string && val in ['Pending', 'Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected'];
     }
 
     function isValidUser(data) {
@@ -96,7 +96,7 @@ service cloud.firestore {
         && (data.aiConfidence is number) && data.aiConfidence >= 0 && data.aiConfidence <= 100
         && (!('aiReasoning' in data) || (data.aiReasoning is string && data.aiReasoning.size() <= 600))
         && (!('aiRecommendedAction' in data) || (data.aiRecommendedAction is string && data.aiRecommendedAction.size() <= 400))
-        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() >= 8 && data.imageUrl.size() <= 1024 && data.imageUrl.matches('^https://.*')))
         && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
         && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
         && data.address is string && data.address.size() >= 3 && data.address.size() <= 240
@@ -119,7 +119,7 @@ service cloud.firestore {
           'updatedBy', 'updatedByName', 'createdAt'
         ])
         && isValidId(data.issueId)
-        && data.previousStatus is string && data.previousStatus in ['None', 'Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected']
+        && data.previousStatus is string && data.previousStatus in ['None', 'Pending', 'Submitted', 'Under Review', 'In Progress', 'Resolved', 'Rejected']
         && isValidStatus(data.newStatus)
         && data.note is string && data.note.size() >= 1 && data.note.size() <= 600
         && isValidId(data.updatedBy)
@@ -201,7 +201,8 @@ service cloud.firestore {
         && isValidId(issueId)
         && isValidIssue(incoming())
         && incoming().submittedBy == request.auth.uid
-        && incoming().status == 'Submitted'
+        && incoming().status in ['Pending', 'Submitted']
+        && (incoming().isDemo == false || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -224,6 +225,7 @@ service cloud.firestore {
       allow delete: if isValidId(issueId) && isAdmin();
 
       // Immutable Status History Subcollection
+      // Uses existsAfter()/getAfter() so atomic writeBatch creation of issue + initial history succeeds.
       match /history/{historyId} {
         allow get: if isValidId(issueId) && isValidId(historyId);
         allow list: if isValidId(issueId);
@@ -235,13 +237,14 @@ service cloud.firestore {
           && incoming().issueId == issueId
           && incoming().updatedBy == request.auth.uid
           && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/issues/$(issueId))
+          && existsAfter(/databases/$(database)/documents/issues/$(issueId))
           && (
-            (isAdmin()) ||
+            isAdmin() ||
             (
-              get(/databases/$(database)/documents/issues/$(issueId)).data.submittedBy == request.auth.uid
+              getAfter(/databases/$(database)/documents/issues/$(issueId)).data.submittedBy == request.auth.uid
               && incoming().previousStatus == 'None'
-              && incoming().newStatus == 'Submitted'
+              && incoming().newStatus in ['Pending', 'Submitted']
+              && incoming().newStatus == getAfter(/databases/$(database)/documents/issues/$(issueId)).data.status
             )
           );
 

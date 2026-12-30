@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { useIssues } from '../context/IssuesContext';
 import { useToast } from '../context/ToastContext';
 import { HYDERABAD_AREAS } from '../data/hyderabadDemoData';
+import { getUserFriendlyError } from '../lib/firebase';
 import {
   ISSUE_CATEGORIES,
   ISSUE_SEVERITIES,
@@ -45,9 +46,16 @@ function getDefaultLocalDateTime() {
 
 export function ReportPage() {
   const { issues, createIssue } = useIssues();
-  const { firebaseUser } = useAuth();
+  const {
+    firebaseUser,
+    authReady,
+    profileLoading,
+    resendVerificationEmail,
+    refreshAuthUser,
+  } = useAuth();
   const { notify } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const submittingRef = useRef(false);
 
   const [step, setStep] = useState(1);
 
@@ -82,6 +90,7 @@ export function ReportPage() {
   const [submittedRecord, setSubmittedRecord] = useState<IssueRecord | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
 
   const handleLoadDemoDraft = () => {
     setTitle('Stormwater drain grate dislodged near Mindspace Junction');
@@ -114,7 +123,7 @@ export function ReportPage() {
     // Reset input value so re-selecting the exact same file triggers onChange
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       notify('Invalid file', 'Please select a JPEG, PNG, or WebP photograph.', 'error');
       return;
     }
@@ -285,7 +294,37 @@ export function ReportPage() {
     setStep((s) => Math.min(4, s + 1));
   };
 
-  const handleSubmitReport = async () => {
+  const handleResendVerification = async () => {
+    setVerificationBusy(true);
+    try {
+      await resendVerificationEmail();
+      notify('Verification sent', 'Check your inbox and click the verification link, then click Refresh.');
+    } catch (err) {
+      notify('Could not send email', getUserFriendlyError(err, 'Please try again shortly.'), 'error');
+    } finally {
+      setVerificationBusy(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setVerificationBusy(true);
+    try {
+      await refreshAuthUser();
+      notify('Account refreshed', 'Your verification status and role have been reloaded.');
+    } catch (err) {
+      notify('Refresh failed', getUserFriendlyError(err, 'Please try again.'), 'error');
+    } finally {
+      setVerificationBusy(false);
+    }
+  };
+
+  const handleSubmitReport = async (skipPhotoUpload = false) => {
+    if (submittingRef.current) return;
+    if (!authReady || profileLoading) {
+      setFormError('Account verification is still loading. Please wait a moment and try again.');
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
     setFormError(null);
     try {
@@ -299,7 +338,8 @@ export function ReportPage() {
         aiConfidence: aiResult?.confidence ?? 0,
         aiReasoning: aiResult?.severityReasoning,
         aiRecommendedAction: aiResult?.recommendedAction,
-        imageUrl: imagePreview || undefined,
+        imageUrl: skipPhotoUpload ? undefined : imagePreview || undefined,
+        skipPhotoUpload,
         latitude: coords.lat,
         longitude: coords.lng,
         address: address.trim(),
@@ -309,8 +349,9 @@ export function ReportPage() {
       setSubmittedRecord(created);
       notify('Report registered', `Report ID: ${created.reportCode}`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not save report.');
+      setFormError(getUserFriendlyError(err, 'Could not save report. Please try again.'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -994,12 +1035,56 @@ export function ReportPage() {
                   <div className="p-4 sm:grid sm:grid-cols-3 sm:gap-4">
                     <span className="text-xs text-[#91A0B8]">Storage Destination</span>
                     <span className="mt-1 block text-xs text-[#F4F7FC] sm:col-span-2 sm:mt-0">
-                      {firebaseUser?.emailVerified
-                        ? 'Cloud Firestore (verified Google account)'
-                        : 'Local browser demo storage (sign in with Google for Cloud Firestore persistence)'}
+                      {!authReady || profileLoading
+                        ? 'Checking authentication and role...'
+                        : firebaseUser?.emailVerified
+                          ? 'Cloud Firestore (verified account · initial status: Pending)'
+                          : 'Local browser demo storage (sign in with a verified account for Cloud Firestore)'}
                     </span>
                   </div>
                 </div>
+
+                {authReady && !profileLoading && !firebaseUser && (
+                  <div className="flex flex-col gap-3 rounded-xl border border-[#F5B94C]/30 bg-[#F5B94C]/8 p-4 text-xs text-[#F5B94C] sm:flex-row sm:items-center sm:justify-between">
+                    <p className="leading-relaxed">
+                      You are not signed in to a verified Firebase account. Submitting now saves
+                      only in this browser&apos;s local demo storage.
+                    </p>
+                    <Link
+                      to="/login"
+                      className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-[#F5B94C]/40 px-3 font-medium text-[#F4F7FC] transition-colors hover:bg-[#F5B94C]/15 whitespace-nowrap"
+                    >
+                      Sign In
+                    </Link>
+                  </div>
+                )}
+
+                {authReady && !profileLoading && firebaseUser && !firebaseUser.emailVerified && (
+                  <div className="space-y-3 rounded-xl border border-[#F5B94C]/30 bg-[#F5B94C]/8 p-4 text-xs text-[#F5B94C]">
+                    <p className="leading-relaxed">
+                      Your email ({firebaseUser.email}) is not verified yet. Cloud Firestore rules
+                      require email verification before saving live citizen reports.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={verificationBusy}
+                        onClick={() => void handleResendVerification()}
+                        className="inline-flex h-8 items-center rounded-lg border border-[#F5B94C]/40 px-3 font-medium text-[#F4F7FC] transition-colors hover:bg-[#F5B94C]/15 disabled:opacity-60"
+                      >
+                        {verificationBusy ? 'Sending...' : 'Resend Verification Email'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={verificationBusy}
+                        onClick={() => void handleRefreshVerification()}
+                        className="inline-flex h-8 items-center rounded-lg bg-[#438BFF] px-3 font-medium text-white transition-colors hover:bg-[#3577E6] disabled:opacity-60"
+                      >
+                        I&apos;ve Verified — Refresh
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {imagePreview && (
                   <div className="space-y-2">
@@ -1012,7 +1097,8 @@ export function ReportPage() {
                     </div>
                     {firebaseUser?.emailVerified && (
                       <p className="text-xs text-[#91A0B8]">
-                        Note: Uploaded photos are analyzed by AI and previewed during this session, while Cloud Firestore persists the structured report details.
+                        Your photo will be uploaded securely to Firebase Storage and linked to your
+                        Cloud Firestore report.
                       </p>
                     )}
                   </div>
@@ -1022,9 +1108,19 @@ export function ReportPage() {
           </AnimatePresence>
 
           {formError && (
-            <p className="mt-5 rounded-lg border border-[#F06B75]/30 bg-[#F06B75]/10 px-3.5 py-2 text-xs text-[#F06B75]">
-              {formError}
-            </p>
+            <div className="mt-5 space-y-2.5 rounded-lg border border-[#F06B75]/30 bg-[#F06B75]/10 px-3.5 py-2.5 text-xs text-[#F06B75]">
+              <p>{formError}</p>
+              {formError.toLowerCase().includes('photo upload') && imagePreview && (
+                <button
+                  type="button"
+                  disabled={submitting || !authReady || profileLoading}
+                  onClick={() => void handleSubmitReport(true)}
+                  className="inline-flex h-8 items-center rounded-md border border-[#F06B75]/45 px-3 font-medium text-[#F4F7FC] transition-colors hover:bg-[#F06B75]/20 disabled:opacity-60"
+                >
+                  Submit report without photo
+                </button>
+              )}
+            </div>
           )}
 
           {/* Step Navigation Footer */}
@@ -1051,12 +1147,18 @@ export function ReportPage() {
             ) : (
               <button
                 type="button"
-                onClick={handleSubmitReport}
-                disabled={submitting}
+                onClick={() => void handleSubmitReport(false)}
+                disabled={submitting || !authReady || profileLoading}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#32C98B] px-6 py-2.5 text-sm font-semibold text-[#080D18] transition-colors hover:bg-[#29B37A] disabled:opacity-60"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {submitting ? 'Submitting...' : 'Submit Report'}
+                {(submitting || !authReady || profileLoading) && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                {!authReady || profileLoading
+                  ? 'Verifying account...'
+                  : submitting
+                    ? 'Submitting...'
+                    : 'Submit Report'}
               </button>
             )}
           </div>

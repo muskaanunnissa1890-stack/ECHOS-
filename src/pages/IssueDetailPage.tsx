@@ -7,6 +7,7 @@ import { SafeImage } from '../components/SafeImage';
 import { useAuth } from '../context/AuthContext';
 import { useIssues } from '../context/IssuesContext';
 import { useToast } from '../context/ToastContext';
+import { getUserFriendlyError } from '../lib/firebase';
 import {
   ISSUE_SEVERITIES,
   ISSUE_STATUSES,
@@ -95,7 +96,7 @@ export function IssueDetailPage() {
     } catch (err) {
       notify(
         'Update failed',
-        err instanceof Error ? err.message : 'Unable to save status change.',
+        getUserFriendlyError(err, 'Unable to save status change.'),
         'error',
       );
     } finally {
@@ -114,7 +115,7 @@ export function IssueDetailPage() {
     } catch (err) {
       notify(
         'Could not save note',
-        err instanceof Error ? err.message : 'Permission denied.',
+        getUserFriendlyError(err, 'Permission denied.'),
         'error',
       );
     } finally {
