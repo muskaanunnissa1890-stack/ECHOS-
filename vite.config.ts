@@ -7,18 +7,16 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: '/',
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
+        strategies: 'generateSW',
         registerType: 'autoUpdate',
-        includeAssets: [
-          'favicon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
+        injectRegister: false,
+        manifestFilename: 'manifest.json',
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'ECHOS — Urban Intelligence Platform',
@@ -28,7 +26,10 @@ export default defineConfig(() => {
           theme_color: '#080D18',
           background_color: '#080D18',
           display: 'standalone',
-          orientation: 'portrait-primary',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'any',
+          lang: 'en',
+          categories: ['utilities', 'government', 'navigation'],
           start_url: '/',
           scope: '/',
           icons: [
@@ -51,13 +52,104 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Report Issue',
+              short_name: 'Report',
+              description: 'Submit a civic infrastructure report',
+              url: '/report',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Live Map',
+              short_name: 'Map',
+              description: 'Explore civic issues across Hyderabad',
+              url: '/map',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Dashboard',
+              short_name: 'Dashboard',
+              description: 'Open urban intelligence analytics',
+              url: '/dashboard',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
-          navigateFallbackDenylist: [/^\/api\//],
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          // Disable cache-first index.html fallback so installed PWAs never load
+          // a stale HTML shell pointing to deleted hashed JS/CSS after a deploy.
+          navigateFallback: null,
+          globPatterns: ['**/*.{ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/src/assets/**',
+            '**/*.mp4',
+            '**/*.map',
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
+            {
+              // Always fetch fresh HTML on navigation when online; fall back to
+              // the last good cached shell only when offline or timing out.
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' &&
+                url.origin === self.location.origin &&
+                !url.pathname.startsWith('/api/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'echos-pages-v2',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
+              // Same-origin bundled JS & CSS assets (hashed by Vite).
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                (request.destination === 'script' ||
+                  request.destination === 'style' ||
+                  url.pathname.startsWith('/assets/')) &&
+                !url.pathname.endsWith('.mp4') &&
+                !url.pathname.startsWith('/api/'),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'echos-assets-v2',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
+              // Same-origin images (hero/demo photos, icons, video poster).
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                request.destination === 'image',
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'echos-images-v2',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -89,8 +181,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

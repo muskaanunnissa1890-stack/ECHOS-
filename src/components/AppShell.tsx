@@ -159,7 +159,7 @@ export function AppShell({ title, subtitle, children, headerActions }: AppShellP
   );
 
   return (
-    <div className="flex min-h-screen bg-[#080D18] text-[#F4F7FC]">
+    <div className="flex min-h-[100dvh] bg-[#080D18] text-[#F4F7FC]">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col border-r border-slate-400/14 bg-[#0B1220]">
         <div className="flex h-16 items-center px-5 border-b border-slate-400/14">
@@ -247,7 +247,7 @@ export function AppShell({ title, subtitle, children, headerActions }: AppShellP
             onClick={() => setMobileMenuOpen(false)}
             className="fixed inset-0 bg-black/65 backdrop-blur-xs"
           />
-          <aside className="relative z-10 flex w-72 max-w-[84vw] flex-col border-r border-slate-400/14 bg-[#0B1220]">
+          <aside className="relative z-10 flex w-72 max-w-[84vw] flex-col border-r border-slate-400/14 bg-[#0B1220] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             <div className="flex h-16 items-center justify-between px-4 border-b border-slate-400/14">
               <Link to="/" onClick={() => setMobileMenuOpen(false)}>
                 <EchosLogo variant="dark" size="sm" />
@@ -291,7 +291,7 @@ export function AppShell({ title, subtitle, children, headerActions }: AppShellP
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky Top Bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-400/14 bg-[#080D18]/92 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-4 border-b border-slate-400/14 bg-[#080D18]/92 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"

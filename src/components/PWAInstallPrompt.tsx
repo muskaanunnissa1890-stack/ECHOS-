@@ -81,13 +81,14 @@ export function PWAInstallPrompt() {
           exit={{ opacity: 0, y: 16, scale: 0.98 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           role="dialog"
-          aria-label="Install ECHOS shortcut app"
-          className="fixed bottom-4 right-4 z-[60] w-[calc(100vw-2rem)] max-w-sm rounded-2xl border border-slate-400/20 bg-[#0D1525]/96 p-4 shadow-2xl shadow-black/50 backdrop-blur-xl sm:bottom-5 sm:right-5"
+          aria-label="Install ECHOS App"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[60] w-[calc(100vw-2rem)] max-w-sm rounded-2xl border border-slate-400/20 bg-[#0D1525]/96 p-4 shadow-2xl shadow-black/50 backdrop-blur-xl sm:bottom-5 sm:right-5"
         >
           <div className="flex items-start gap-3.5">
             <img
               src="/pwa-192x192.png"
               alt="ECHOS app icon"
+              referrerPolicy="no-referrer"
               className="h-12 w-12 shrink-0 rounded-xl border border-[#1E2D4A] bg-[#080D18]"
             />
             <div className="min-w-0 flex-1">
@@ -95,7 +96,7 @@ export function PWAInstallPrompt() {
                 <div>
                   <h2 className="text-sm font-semibold text-[#F4F7FC]">Install ECHOS App</h2>
                   <p className="mt-0.5 text-xs leading-relaxed text-[#91A0B8]">
-                    Add the ECHOS shortcut icon to your home screen or desktop for quick access.
+                    Add ECHOS to your home screen for the full app experience and quick access.
                   </p>
                 </div>
                 <button
@@ -124,11 +125,15 @@ export function PWAInstallPrompt() {
                       <MonitorSmartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#39D5F2]" />
                       <p>
                         Open your browser menu (<span className="font-medium text-[#F4F7FC]">⋮</span>
-                        ) and select{' '}
+                        ) and tap{' '}
                         <span className="font-medium text-[#F4F7FC]">
-                          Install ECHOS / Add to Home Screen
+                          Install app
                         </span>{' '}
-                        (or click the install icon in the address bar).
+                        or{' '}
+                        <span className="font-medium text-[#F4F7FC]">
+                          Add to Home screen
+                        </span>{' '}
+                        (do not use &ldquo;Download page&rdquo;).
                       </p>
                     </div>
                   )}
@@ -139,15 +144,15 @@ export function PWAInstallPrompt() {
                 <button
                   type="button"
                   onClick={() => void handleInstallClick()}
-                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#438BFF] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3577E6]"
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#438BFF] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3577E6]"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  {isInstallable ? 'Install Shortcut' : isIOS ? 'How to Add' : 'Get Shortcut'}
+                  {isInstallable ? 'Install App' : isIOS ? 'How to Add' : 'How to Install'}
                 </button>
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-400/18 px-3 text-xs font-medium text-[#91A0B8] transition-colors hover:bg-[#162238] hover:text-[#F4F7FC]"
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-400/18 px-3 text-xs font-medium text-[#91A0B8] transition-colors hover:bg-[#162238] hover:text-[#F4F7FC]"
                 >
                   Not now
                 </button>
