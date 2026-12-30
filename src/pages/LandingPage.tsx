@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { MarketingHeader } from '../components/MarketingHeader';
 import { MarketingFooter } from '../components/MarketingFooter';
 import { SafeImage } from '../components/SafeImage';
+import { WorkflowVideoShowcase } from '../components/WorkflowVideoShowcase';
 import { useIssues } from '../context/IssuesContext';
 import { HERO_CITY_IMAGE } from '../data/hyderabadDemoData';
 
@@ -209,6 +210,9 @@ export function LandingPage() {
           </p>
         </div>
       </section>
+
+      {/* Looping Workflow Video Showcase */}
+      <WorkflowVideoShowcase />
 
       {/* How ECHOS Works */}
       <section className="mx-auto max-w-7xl px-5 py-20 sm:px-6 lg:px-8 lg:py-24">
