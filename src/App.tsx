@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { AuthProvider } from './context/AuthContext';
 import { IssuesProvider } from './context/IssuesContext';
 import { ToastProvider } from './context/ToastContext';
@@ -55,6 +57,8 @@ export default function App() {
                 <Route path="/contact" element={<ContactPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              <PWAInstallPrompt />
+              <OfflineIndicator />
             </BrowserRouter>
           </IssuesProvider>
         </AuthProvider>

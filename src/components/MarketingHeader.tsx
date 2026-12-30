@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Instagram, Menu, X } from 'lucide-react';
+import { Download, Instagram, Menu, X } from 'lucide-react';
 import { EchosLogo } from './EchosLogo';
 import { useAuth } from '../context/AuthContext';
+import { triggerInstallPopup, usePWAInstall } from '../hooks/usePWAInstall';
 
 const INSTAGRAM_URL = 'https://www.instagram.com/echos_____/';
 
@@ -17,6 +18,7 @@ const PRIMARY_NAV = [
 export function MarketingHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, isAdmin } = useAuth();
+  const { isInstalled } = usePWAInstall();
   const location = useLocation();
 
   const isActive = (to: string) =>
@@ -71,8 +73,19 @@ export function MarketingHeader() {
           })}
         </nav>
 
-        {/* Zone 3: Social, Admin & Primary Auth Action */}
-        <div className="hidden lg:flex items-center gap-4 shrink-0">
+        {/* Zone 3: Social, Install, Admin & Primary Auth Action */}
+        <div className="hidden lg:flex items-center gap-3 shrink-0">
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={triggerInstallPopup}
+              aria-label="Install ECHOS shortcut app"
+              title="Install ECHOS shortcut app"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#91A0B8] transition-colors duration-150 hover:bg-[#111C2E] hover:text-[#39D5F2]"
+            >
+              <Download className="h-[18px] w-[18px]" />
+            </button>
+          )}
           <a
             href={INSTAGRAM_URL}
             target="_blank"
@@ -103,8 +116,19 @@ export function MarketingHeader() {
           </Link>
         </div>
 
-        {/* Mobile Actions: Instagram & Menu Trigger */}
+        {/* Mobile Actions: Install, Instagram & Menu Trigger */}
         <div className="flex lg:hidden items-center gap-2 shrink-0">
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={triggerInstallPopup}
+              aria-label="Install ECHOS shortcut app"
+              title="Install ECHOS shortcut app"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-400/18 text-[#91A0B8] transition-colors hover:bg-[#111C2E] hover:text-[#39D5F2]"
+            >
+              <Download className="h-[18px] w-[18px]" />
+            </button>
+          )}
           <a
             href={INSTAGRAM_URL}
             target="_blank"
