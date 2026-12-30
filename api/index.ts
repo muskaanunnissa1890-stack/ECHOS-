@@ -6,12 +6,32 @@ interface VercelLikeRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
 }
 
+const BODY_READ_TIMEOUT_MS = 5_000;
+
+function log(message: string): void {
+  console.log(`[${new Date().toISOString()}] [api/index] ${message}`);
+}
+
 async function readRawBody(req: IncomingMessage): Promise<string> {
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  if (req.readableEnded) return '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const readPromise = (async () => {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of req) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    return Buffer.concat(chunks).toString('utf-8');
+  })();
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timed out reading request body after ${BODY_READ_TIMEOUT_MS}ms.`));
+    }, BODY_READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([readPromise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return Buffer.concat(chunks).toString('utf-8');
 }
 
 function sendJsonError(res: ServerResponse, status: number, message: string): void {
@@ -24,6 +44,7 @@ export default async function vercelHandler(
   req: VercelLikeRequest,
   res: ServerResponse,
 ): Promise<void> {
+  const start = Date.now();
   try {
     const method = (req.method || 'GET').toUpperCase();
     const protoHeader = req.headers['x-forwarded-proto'];
@@ -42,6 +63,8 @@ export default async function vercelHandler(
         routeParam = rawRouteParam;
       }
     }
+
+    log(`Request received: ${method} ${requestUrl.pathname} (route=${routeParam || 'auto'})`);
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
@@ -63,6 +86,7 @@ export default async function vercelHandler(
         const raw = await readRawBody(req);
         body = raw || undefined;
       }
+      log(`Body ready (${body ? body.length : 0} bytes)`);
     }
 
     const webRequest = new Request(requestUrl.toString(), {
@@ -78,11 +102,12 @@ export default async function vercelHandler(
       res.setHeader(key, value);
     });
     const text = await webResponse.text();
+    log(`Response sent: HTTP ${webResponse.status} (total ${Date.now() - start}ms)`);
     res.end(text);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : 'Unexpected serverless function error.';
-    console.error('Vercel API error:', err);
+    console.error(`[${new Date().toISOString()}] [api/index] Unhandled error after ${Date.now() - start}ms:`, err);
     sendJsonError(res, 500, message);
   }
 }

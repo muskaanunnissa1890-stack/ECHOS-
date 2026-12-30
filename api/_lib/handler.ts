@@ -2,6 +2,11 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 
 const MODEL_NAME = process.env.GEMINI_MODEL || 'gemini-helium';
+const GEMINI_TIMEOUT_MS = 15_000;
+
+function logStep(route: string, message: string): void {
+  console.log(`[${new Date().toISOString()}] [${route}] ${message}`);
+}
 
 const VALID_CATEGORIES = [
   'Road and pothole',
@@ -94,11 +99,79 @@ function getGeminiClient(): GoogleGenAI {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+  });
+}
+
+async function createInteractionWithTimeout(
+  ai: GoogleGenAI,
+  route: string,
+  params: Parameters<GoogleGenAI['interactions']['create']>[0],
+) {
+  const start = Date.now();
+  const hasKey = Boolean(getGeminiApiKey());
+  logStep(
+    route,
+    `Calling Gemini model="${MODEL_NAME}" (hasKey=${hasKey}, timeout=${GEMINI_TIMEOUT_MS}ms)`,
+  );
+
+  const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const sdkPromise = ai.interactions.create(
+      { ...params, stream: false, automatic_continuation: false },
+      {
+        timeout_ms: GEMINI_TIMEOUT_MS,
+        retries: { strategy: 'none' },
+        fetch_options: { signal },
+      },
+    );
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(
+          `Gemini API request timed out after ${GEMINI_TIMEOUT_MS / 1000} seconds.`,
+        );
+        err.name = 'TimeoutError';
+        reject(err);
+      }, GEMINI_TIMEOUT_MS);
+    });
+
+    const interaction = await Promise.race([sdkPromise, timeoutPromise]);
+    const elapsed = Date.now() - start;
+    const outLen = interaction.output_text?.length ?? 0;
+    logStep(route, `Gemini responded in ${elapsed}ms (chars=${outLen})`);
+    return interaction;
+  } catch (err) {
+    const elapsed = Date.now() - start;
+    const errName = err instanceof Error ? err.name : 'Error';
+    const errMsg = err instanceof Error ? err.message : String(err);
+    logStep(route, `Gemini failed after ${elapsed}ms (${errName}): ${errMsg}`);
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function extractGeminiError(err: unknown): { status: number; message: string } {
+  const errName = err instanceof Error ? err.name : '';
   const rawMessage = err instanceof Error ? err.message : String(err);
+  const lower = rawMessage.toLowerCase();
+  if (
+    errName === 'TimeoutError' ||
+    errName === 'AbortError' ||
+    lower.includes('timed out') ||
+    lower.includes('aborted') ||
+    lower.includes('timeout')
+  ) {
+    return {
+      status: 504,
+      message: `The AI service timed out after ${GEMINI_TIMEOUT_MS / 1000} seconds on model "${MODEL_NAME}". Please retry, or verify GEMINI_API_KEY and GEMINI_MODEL in Vercel Environment Variables.`,
+    };
+  }
   if (rawMessage.includes('GEMINI_API_KEY is not configured')) {
     return {
       status: 503,
@@ -121,7 +194,7 @@ function extractGeminiError(err: unknown): { status: number; message: string } {
   if (
     rawMessage.includes('NOT_FOUND') ||
     rawMessage.includes('is not found') ||
-    (rawMessage.includes('404') && rawMessage.toLowerCase().includes('model'))
+    (rawMessage.includes('404') && lower.includes('model'))
   ) {
     return {
       status: 404,
@@ -225,7 +298,7 @@ Rules:
             ]
           : promptText;
 
-      const interaction = await ai.interactions.create({
+      const interaction = await createInteractionWithTimeout(ai, '/api/ai/analyze-issue', {
         model: MODEL_NAME,
         input: inputContent,
         system_instruction:
@@ -313,7 +386,7 @@ Rules:
         )
         .join('\n');
 
-      const interaction = await ai.interactions.create({
+      const interaction = await createInteractionWithTimeout(ai, '/api/ai/check-duplicates', {
         model: MODEL_NAME,
         input: `Compare this report against existing candidate reports and flag potentially related/duplicate records.
 Never instruct automatic deletion or discarding—only suggest matches for human review.
@@ -433,7 +506,7 @@ ${candidatesText}`,
       );
 
       const ai = getGeminiClient();
-      const interaction = await ai.interactions.create({
+      const interaction = await createInteractionWithTimeout(ai, '/api/ai/admin-summary', {
         model: MODEL_NAME,
         input: `Generate a concise, grounded executive briefing for urban administrators based strictly on this dataset (clearly noting that demonstration records may be included). Do NOT invent any numbers or trends outside the provided counts.\n\nDataset Aggregates:\n${statsBlock}`,
         system_instruction:
@@ -471,8 +544,10 @@ ${candidatesText}`,
   }
 
   if (route === '/ai/ask' && method === 'POST') {
+    logStep('/api/ai/ask', 'Request received');
     const parsed = askSchema.safeParse(await readJsonBody(req));
     if (!parsed.success) {
+      logStep('/api/ai/ask', 'Validation failed (400)');
       return jsonResponse(
         { error: 'Invalid question payload.', details: parsed.error.flatten() },
         400,
@@ -481,6 +556,7 @@ ${candidatesText}`,
 
     try {
       const { question, issues, history } = parsed.data;
+      logStep('/api/ai/ask', `Payload validated (${issues.length} issues, qLen=${question.length})`);
       const byCategory: Record<string, number> = {};
       const byStatus: Record<string, number> = {};
       const byArea: Record<string, number> = {};
@@ -525,7 +601,7 @@ ${candidatesText}`,
         .join('\n');
 
       const ai = getGeminiClient();
-      const interaction = await ai.interactions.create({
+      const interaction = await createInteractionWithTimeout(ai, '/api/ai/ask', {
         model: MODEL_NAME,
         input: `Exact live dataset (JSON):\n${contextData}\n\n${conversationContext ? `Previous conversation:\n${conversationContext}\n\n` : ''}Administrator Question: ${question}`,
         system_instruction:
@@ -535,12 +611,15 @@ ${candidatesText}`,
 
       const answer = interaction.output_text?.trim();
       if (!answer) {
+        logStep('/api/ai/ask', 'Gemini returned empty answer (502)');
         return jsonResponse({ error: 'Gemini returned an empty answer.' }, 502);
       }
 
+      logStep('/api/ai/ask', `Returning JSON response (200, answerLen=${answer.length})`);
       return jsonResponse({ answer, answeredAt: new Date().toISOString() });
     } catch (err) {
       const { status, message } = extractGeminiError(err);
+      logStep('/api/ai/ask', `Returning error JSON (${status}): ${message}`);
       return jsonResponse({ error: message }, status);
     }
   }
